@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Love Quiz 💖</title>
+
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:'Segoe UI',sans-serif;
+  min-height:100vh;
+  background:linear-gradient(135deg,#ff5f9e,#ff3f7f);
+}
+
+/* screens */
+.screen{
+  min-height:100vh;
+  display:none;
+  justify-content:center;
+  align-items:center;
+}
+.screen.active{display:flex}
+
+/* card */
+.card{
+  width:92%;
+  max-width:420px;
+  background:rgba(255,255,255,.25);
+  backdrop-filter:blur(18px);
+  border-radius:28px;
+  padding:26px;
+  text-align:center;
+  box-shadow:0 30px 60px rgba(0,0,0,.35);
+  animation:up .5s;
+}
+@keyframes up{
+  from{transform:translateY(40px);opacity:0}
+  to{transform:none;opacity:1}
+}
+
+h1,p,.score{color:#fff}
+input,textarea,button{
+  width:100%;
+  padding:14px;
+  border:none;
+  border-radius:18px;
+  margin-top:12px;
+  font-size:15px;
+}
+button{
+  background:linear-gradient(135deg,#ff4f8b,#ff2f6f);
+  color:#fff;
+}
+button:active{transform:scale(.97)}
+
+.progress{
+  height:6px;
+  background:rgba(255,255,255,.3);
+  border-radius:10px;
+  overflow:hidden;
+  margin:12px 0;
+}
+.progress span{
+  display:block;
+  height:100%;
+  width:0%;
+  background:#fff;
+  transition:.4s;
+}
+
+/* popup */
+.popup{
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,.6);
+  display:none;
+  justify-content:center;
+  align-items:center;
+  z-index:10;
+}
+.popup.show{display:flex}
+</style>
+</head>
+
+<body>
+
+<div id="start" class="screen active">
+  <div class="card">
+    <h1>💗 Love Quiz 💗</h1>
+    <p>เกมวัดระดับความรักวัยรุ่น</p>
+    <input id="loverName" placeholder="ชื่อคนพิเศษ">
+    <button onclick="startGame()">เริ่มเกม</button>
+  </div>
+</div>
+
+<div id="game" class="screen">
+  <div class="card">
+    <h1 id="title"></h1>
+    <div class="score">❤️ คะแนน: <span id="score">0</span></div>
+    <div class="progress"><span id="bar"></span></div>
+    <p id="question"></p>
+    <div id="choices"></div>
+  </div>
+</div>
+
+<div id="end" class="screen">
+  <div class="card">
+    <h1>💖 จบเกมแล้ว 💖</h1>
+    <p id="result"></p>
+    <button onclick="openDev()">END ❤️</button>
+  </div>
+</div>
+
+<div id="devPopup" class="popup">
+  <div class="card">
+    <h1>จากผู้พัฒนาเกม</h1>
+    <p>ข้อความผู้พัฒนา (แก้เองได้)</p>
+    <button onclick="location.reload()">ปิด</button>
+  </div>
+</div>
+
+<script>
+firebase.initializeApp({
+  apiKey: "AIzaSyADTGOSJxNlOn1aTmr6Auz2pTMw2Ovnn7k",
+  authDomain: "for-the-love-5866f.firebaseapp.com",
+  databaseURL: "https://for-the-love-5866f-default-rtdb.firebaseio.com",
+  projectId: "for-the-love-5866f",
+});
+const db=firebase.database();
+
+const qs=[
+ {q:"เจอครั้งแรก รู้สึกยังไง",c:[["ใจเต้นแรง",15],["ยิ้มไม่รู้ตัว",10],["เหมือนรู้จักกันมานาน",20]]},
+ {q:"ถ้าเขาทักมา คุณจะ",c:[["ตอบทันที",20],["แกล้งรอ",15],["คิดก่อน",10]]},
+ {q:"สิ่งเล็กๆ ที่ทำให้ยิ้ม",c:[["ข้อความ",10],["ถามไถ่",15],["เขานึกถึงเรา",20]]},
+ {q:"ถ้าเขางอน",c:[["ง้อก่อน",20],["อยู่ข้างๆ",15],["ค่อยคุย",10]]},
+ {q:"ความรักคือ",c:[["ไม่ทิ้งกัน",20],["เข้าใจ",15],["โตไปด้วยกัน",25]]},
+ {q:"อยู่ด้วยกันแล้ว",c:[["อบอุ่น",15],["สบายใจ",20],["เป็นตัวเอง",25]]},
+ {q:"กลัวที่สุด",c:[["ห่างกัน",10],["ไม่เข้าใจ",15],["เสียเขาไป",20]]},
+ {q:"อนาคตที่อยากมี",c:[["มีเขา",20],["จับมือกัน",25],["ผ่านทุกอย่าง",30]]},
+ {q:"อยากบอกเขาว่า",c:[["ขอบคุณ",15],["อยู่ไปนานๆ",20],["ดีใจที่มีคุณ",25]]},
+ {q:"พิมพ์ข้อความจากใจถึงเขา"}
+];
+
+let stage=0,score=0,name="";
+const id="player_"+Date.now();
+
+function show(a,b){
+  a.classList.remove("active");
+  b.classList.add("active");
+}
+
+function startGame(){
+  name=document.getElementById("loverName").value||"คนพิเศษ";
+  db.ref("players/"+id).set({name,stage:1,score:0,finished:false});
+  document.getElementById("title").innerText="ถึง "+name+" 💕";
+  show(start,game);
+  load();
+}
+
+function load(){
+  bar.style.width=((stage+1)/10*100)+"%";
+  question.innerText="ด่าน "+(stage+1)+" : "+qs[stage].q;
+  choices.innerHTML="";
+
+  if(stage===9){
+    const t=document.createElement("textarea");
+    t.placeholder="พิมพ์จากหัวใจของคุณ...";
+    const b=document.createElement("button");
+    b.innerText="จบเกม";
+    b.onclick=()=>{
+      db.ref("players/"+id).update({stage:10,finished:true});
+      result.innerText=
+        score>=200?"💍 รักจริงจัง":
+        score>=150?"💖 หวานมาก":
+        score>=100?"💕 อบอุ่น":"💗 ค่อยๆเรียนรู้";
+      show(game,end);
+    };
+    choices.append(t,b);
+    return;
+  }
+
+  qs[stage].c.forEach(i=>{
+    const b=document.createElement("button");
+    b.innerText=i[0];
+    b.onclick=()=>{
+      score+=i[1];
+      stage++;
+      scoreEl.innerText=score;
+      db.ref("players/"+id).update({stage:stage+1,score});
+      load();
+    };
+    choices.appendChild(b);
+  });
+}
+
+function openDev(){
+  devPopup.classList.add("show");
+}
+</script>
+
+</body>
+</html>
